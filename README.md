@@ -1,3 +1,67 @@
+## Fork Extension: Multimodal Visual & Latent Retrieval Backends
+
+> **Active development branch:** [`feat/qwen3-vl-emb-retrieval`](https://github.com/ForthgoerGa/ReCAP-Cosmos-Policy/tree/feat/qwen3-vl-emb-retrieval)  
+> Built on top of upstream [`jeongeun980906/ReCAP-Cosmos-Policy`](https://github.com/jeongeun980906/ReCAP-Cosmos-Policy) without modifying Cosmos Policy checkpoint weights, residual action decoding, or training layouts.
+
+This fork extends ReCAP's original low-dimensional state retriever into a **modular retrieval ablation framework** for PushT, enabling drop-in comparisons across **Qwen3-VL multimodal embeddings**, **two-stage cross-encoder reranking**, **visual + RBF-state late fusion**, and **frozen Wan 2.1 VAE latent retrieval with agent-state injection**.
+
+### Architecture Overview
+
+```mermaid
+flowchart LR
+    Q["Online PushT Query (RGB / 8-Frame Video + 10D State)"] --> R
+
+    subgraph R["Pluggable Retrieval Backends"]
+        direction TB
+        B1["State Baseline — Weighted 10D L2"]
+        B2["Qwen3-VL Dense & Two-Stage Rerank (2B / 8B Worker)"]
+        B3["Visual + State Late Fusion — alpha*cos + beta*exp(-d^2)"]
+        B4["Wan 2.1 VAE Latent + Agent Injection (12.5K / 37.6K-D)"]
+    end
+
+    R -->|"Top-1 Demo Chunk (Frames, Actions, Proprio)"| P["Cosmos-Predict2.5 Residual Policy"]
+    P --> A["Executed Action Chunk"]
+```
+
+### Retrieval Backends & Ablation Matrix
+
+| Strategy | Modality | Encoder / Scoring | Key Configs (`feat/qwen3-vl-emb-retrieval`) | Documentation |
+| :--- | :--- | :--- | :--- | :--- |
+| **`state`** | 10D proprio/object state | Weighted L2 baseline | `configs/retrieval/state.yaml` | Upstream baseline |
+| **`qwen_rerank`** | State Top-K → RGB image | `Qwen3-VL-Embedding-2B/8B` + `Qwen3-VL-Reranker` | `qwen_rerank.yaml`, `qwen_e{2,8}_r{2,8}_top30.yaml` | [`qwen_retrieval.md`](https://github.com/ForthgoerGa/ReCAP-Cosmos-Policy/blob/feat/qwen3-vl-emb-retrieval/docs/qwen_retrieval.md) |
+| **`qwen_full`** | Full-pool RGB image | Dense FP32 L2-normalized cosine over 12,951 steps | `qwen_full.yaml`, `qwen8_full.yaml` | [`qwen_full_retrieval.md`](https://github.com/ForthgoerGa/ReCAP-Cosmos-Policy/blob/feat/qwen3-vl-emb-retrieval/docs/qwen_full_retrieval.md) |
+| **`qwen_video` & Late Fusion** | 8-frame causal video + 10D state | Raw cosine + fixed RBF state score (`exp(-d^2)`) | `qwen_video.yaml`, `qwen_video_late_{02,08}.yaml` | [`qwen_video_fusion.md`](https://github.com/ForthgoerGa/ReCAP-Cosmos-Policy/blob/feat/qwen3-vl-emb-retrieval/docs/qwen_video_fusion.md) |
+| **`wan_vae` & Agent Sweep** | Image (`12,544-D`) / Video (`37,632-D`) + agent state | Frozen Cosmos `Wan2.1_VAE` posterior mean + cosine | `wan_vae_{image,video}.yaml`, `wan_agent_l*.yaml` | [`wan_vae_retrieval.md`](https://github.com/ForthgoerGa/ReCAP-Cosmos-Policy/blob/feat/qwen3-vl-emb-retrieval/docs/wan_vae_retrieval.md) |
+
+### Key Engineering Additions
+
+- **Process-Isolated Qwen Worker (`retrievers/qwen_client.py` → `qwen_worker.py`)**: Runs `Qwen3-VL` embeddings and rerankers in an isolated Conda environment so Cosmos Policy dependencies remain untouched.
+- **Deterministic Offline Index Builder & Shard Merging (`scripts/retrieval/`)**: Builds verified FP32 indexes with model revision, preprocessing, and dataset checksums (`build_qwen_index.py`, `build_qwen_video_index.py`, `validate_wan_index.py`), plus multi-config ablation runners (`run_ablation.py`, `run_formal_ablation.py`, `summarize_ablation.py`).
+- **Automated Regression Suite (`tests/retrieval/`)**: 8 unit-test modules covering payload parity with upstream `PushTRetrieval`, two-stage reranking, video/state late fusion, Wan VAE temporal padding (`1 + 4k = 9` frames), and agent-state injection.
+
+### Quick Start (Extension Branch)
+
+```bash
+git checkout feat/qwen3-vl-emb-retrieval
+
+# 1. Build a dense Qwen3-VL image index over the PushT demo pool
+python -m cosmos_policy.scripts.retrieval.build_qwen_index \
+  --retrieval-config configs/retrieval/qwen_full.yaml \
+  --data-dir "$DATA" --split base_0,base_1,base_2,base_3,base_4
+
+# 2. Run side-by-side retrieval ablations
+python -m cosmos_policy.scripts.retrieval.run_ablation \
+  --retrieval-configs configs/retrieval/state.yaml \
+    configs/retrieval/qwen_rerank.yaml configs/retrieval/qwen_full.yaml \
+  --seed 42 --num-trials 50 --gpu 0 --offline \
+  --data-dir "$DATA" --ckpt "$CKPT" --output-root ./ablation_runs
+
+# 3. Verify retrieval unit tests
+pytest tests/retrieval/
+```
+
+---
+
 # ReCAP-RAG-Policy — Retrieval-Augmented Cosmos Policy on PushT
 
 Retrieval-augmented visuomotor policy for the **PushT** benchmark, built on
