@@ -7,21 +7,15 @@ This fork extends ReCAP's original low-dimensional state retriever into a **modu
 
 ### Architecture Overview
 
-```mermaid
-flowchart LR
-    Q["Online PushT Query (RGB / 8-Frame Video + 10D State)"] --> R
+<p align="center">
+  <img src="docs/figures/recap_architecture.png" width="860" alt="ReCAP-Cosmos-Policy modular multimodal retrieval architecture" />
+</p>
+<p align="center"><em>Figure 1. Pluggable visual, video, and frozen Wan 2.1 VAE latent retrieval backends integrated cleanly upstream of Cosmos-Predict2.5 residual policy decoding.</em></p>
 
-    subgraph R["Pluggable Retrieval Backends"]
-        direction TB
-        B1["State Baseline — Weighted 10D L2"]
-        B2["Qwen3-VL Dense & Two-Stage Rerank (2B / 8B Worker)"]
-        B3["Visual + State Late Fusion — alpha*cos + beta*exp(-d^2)"]
-        B4["Wan 2.1 VAE Latent + Agent Injection (12.5K / 37.6K-D)"]
-    end
-
-    R -->|"Top-1 Demo Chunk (Frames, Actions, Proprio)"| P["Cosmos-Predict2.5 Residual Policy"]
-    P --> A["Executed Action Chunk"]
-```
+<p align="center">
+  <img src="docs/figures/recap_smoke_diagnostics.png" width="860" alt="4-seed integration smoke parity and retrieval representation scale across backends" />
+</p>
+<p align="center"><em>Figure 2. Left: 4-seed integration smoke check comparing State Baseline vs. Qwen3-VL K=32 reranking on PushT coverage. Right: embedding/latent dimensionality and demo pool scale across retrieval strategies.</em></p>
 
 ### Retrieval Backends & Ablation Matrix
 
