@@ -17,6 +17,15 @@ This fork extends ReCAP's original low-dimensional state retriever into a **modu
 </p>
 <p align="center"><em>Figure 2. Left: 4-seed integration smoke check comparing State Baseline vs. Qwen3-VL K=32 reranking on PushT coverage. Right: embedding/latent dimensionality and demo pool scale across retrieval strategies.</em></p>
 
+### Key Diagnostic & Systems Findings
+
+| Check / Failure Mode | Verified Measurement | Engineering Resolution |
+| :--- | :--- | :--- |
+| **Upstream Payload Parity (`K=1`)** | 38/38 retrievals & 200 random pool queries byte-identical | Verified exact match on candidate IDs, image hashes, actions, and combined rollout MP4s before changing retrieval scoring |
+| **4-Seed Smoke Regression (`K=32`)** | 123/124 Top-1 flips; 83.9% → 52.2% coverage (57.8 ms p50, 4.0 GiB worker peak) | Isolated BF16 single-vs-batch drift (`0.999529` cosine) and pusher visual domain gap; added query-only `blue_circle` rendering override |
+| **Two-Stage Reranker Saturation** | BF16 sigmoid outputs saturate into ranking ties over Top-30 candidates | Ranked using FP32 pre-sigmoid cross-encoder logits and replaced pool-dependent min-max normalization with fixed RBF `exp(-d^2)` |
+| **Zero-Extra-Backbone Wan 2.1 VAE** | 8-frame clips trigger temporal conv kernel error; `1+4k=9` frames → `37,632-D` | Left-replicated 1 boundary frame and called deterministic `WanVAE_.encode` without touching policy RNG; guarded 4D agent-state fusion by `visual_cosine_gap=0.02` |
+
 ### Retrieval Backends & Ablation Matrix
 
 | Strategy | Modality | Encoder / Scoring | Key Configs (`feat/qwen3-vl-emb-retrieval`) | Documentation |
